@@ -1,0 +1,45 @@
+[package]
+name = "FindTextInFilesRust"
+edition = "2024"
+rust-version = "1.85"
+version = "0.0.1"
+authors = ["Germano Helmute Schreiber"]
+description = "Find Text In Files - Rust Edition"
+
+[dependencies]
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "wayland", "x11", "clipboard"] } # Janela + egui
+# Sem esta linha, a janela fica com uma barra de título improvisada no GNOME em Wayland:
+winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita"] }
+rayon = "1.12.0"          # Paralelismo em CPU (Substitui Parallel.ForEach)
+walkdir = "2.5.1"         # Leitura recursiva de pastas em alta velocidade
+rfd = "0.18.0"            # File Dialogs nativos (Substitui FolderBrowserDialog/SaveFileDialog)
+serde = { version = "1.0.229", features = ["derive"] } # Serialização
+serde_json = "1.0.154"    # Salvar histórico (Substitui System.Text.Json)
+encoding_rs = "0.8.44"    # Controle exato de ISO-8859-1 e UTF-8
+open = "5.4.5"            # Para abrir arquivos com clique duplo (Substitui Process.Start)
+regex = "1.13.2"          # Busca case-insensitive SIMD com suporte completo a Unicode
+memchr = "2.8"             # Busca de bytes com SIMD (quebras de linha, NUL)
+chrono = { version = "0.4", default-features = false, features = ["clock"] } # Data/hora local da última modificação (a mesma do build.rs)
+
+[build-dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] } # Data/hora local do build
+winresource = "0.1.34"
+
+[profile.dev.package."*"]
+opt-level = 2          # dependências otimizadas: a interface fica fluida mesmo em debug
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+[features]
+# Define qual será o padrão quando você rodar apenas `cargo run`
+default = ["usar-wgpu"]
+
+# Cria os atalhos para alternar os backends
+usar-wgpu = ["eframe/wgpu"]
+usar-glow = ["eframe/glow"]
+

@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Gradiente moderno de fundo (azul profundo para ciano vibrante) -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E3A8A"/>
+      <stop offset="52%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#0EA5E9"/>
+    </linearGradient>
+
+    <!-- Brilho sutil superior no card -->
+    <linearGradient id="bgHighlight" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.26"/>
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0.18"/>
+    </linearGradient>
+
+    <!-- Folha do documento -->
+    <linearGradient id="docGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E2E8F0"/>
+    </linearGradient>
+
+    <!-- Dobra da página -->
+    <linearGradient id="foldGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#CBD5E1"/>
+      <stop offset="100%" stop-color="#94A3B8"/>
+    </linearGradient>
+
+    <!-- Aro metálico claro da lupa -->
+    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#F1F5F9"/>
+      <stop offset="100%" stop-color="#CBD5E1"/>
+    </linearGradient>
+
+    <!-- Cabo escuro da lupa -->
+    <linearGradient id="handleGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+
+    <!-- Lente translúcida -->
+    <radialGradient id="lensGrad" cx="38%" cy="35%" r="68%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.65"/>
+      <stop offset="55%" stop-color="#E0F2FE" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.32"/>
+    </radialGradient>
+
+    <clipPath id="lensClip">
+      <circle cx="316" cy="296" r="82"/>
+    </clipPath>
+  </defs>
+
+  <!-- Sombra externa discreta da base -->
+  <rect x="24" y="30" width="464" height="464" rx="108" fill="#0F172A" fill-opacity="0.22"/>
+
+  <!-- Base squircle principal -->
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#bgGrad)"/>
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#bgHighlight)"/>
+  <rect x="26" y="26" width="460" height="460" rx="106" fill="none" stroke="#FFFFFF" stroke-opacity="0.25" stroke-width="4"/>
+
+  <!-- Sombra do arquivo ao fundo -->
+  <path d="M 128 96 L 280 96 L 340 156 L 340 374 Q 340 398 316 398 L 128 398 Q 104 398 104 374 L 104 120 Q 104 96 128 96 Z"
+        fill="#0F172A" fill-opacity="0.25"/>
+
+  <!-- Arquivo de texto ao fundo -->
+  <path d="M 128 84 L 280 84 L 340 144 L 340 364 Q 340 388 316 388 L 128 388 Q 104 388 104 364 L 104 108 Q 104 84 128 84 Z"
+        fill="url(#docGrad)"/>
+
+  <!-- Canto dobrado (dog-ear) -->
+  <path d="M 280 84 L 280 124 Q 280 144 300 144 L 340 144 Z" fill="url(#foldGrad)"/>
+
+  <!-- Linhas de texto no documento -->
+  <rect x="138" y="138" width="110" height="18" rx="9" fill="#94A3B8"/>
+  <rect x="138" y="176" width="166" height="18" rx="9" fill="#CBD5E1"/>
+  <rect x="138" y="214" width="56" height="18" rx="9" fill="#94A3B8"/>
+  <rect x="204" y="214" width="102" height="18" rx="9" fill="#EF4444"/>
+  <rect x="138" y="252" width="152" height="18" rx="9" fill="#CBD5E1"/>
+  <rect x="138" y="290" width="118" height="18" rx="9" fill="#94A3B8"/>
+  <rect x="138" y="328" width="84" height="18" rx="9" fill="#CBD5E1"/>
+
+  <!-- Sombra da lupa sobre o arquivo -->
+  <g opacity="0.28">
+    <line x1="392" y1="378" x2="450" y2="436" stroke="#0F172A" stroke-width="38" stroke-linecap="round"/>
+    <circle cx="316" cy="306" r="96" fill="none" stroke="#0F172A" stroke-width="28"/>
+  </g>
+
+  <!-- Conteúdo ampliado visível dentro da lente (fundo fosco limpo para não duplicar linhas) -->
+  <g clip-path="url(#lensClip)">
+    <circle cx="316" cy="296" r="82" fill="#F8FAFC" fill-opacity="0.92"/>
+    <rect x="242" y="254" width="132" height="18" rx="9" fill="#CBD5E1"/>
+    <rect x="242" y="285" width="46" height="22" rx="11" fill="#64748B"/>
+    <rect x="296" y="285" width="94" height="22" rx="11" fill="#EF4444"/>
+    <rect x="242" y="320" width="118" height="18" rx="9" fill="#94A3B8"/>
+  </g>
+
+  <!-- Lente translúcida + reflexo de vidro -->
+  <circle cx="316" cy="296" r="82" fill="url(#lensGrad)"/>
+  <path d="M 262 272 A 64 64 0 0 1 334 234"
+        fill="none" stroke="#FFFFFF" stroke-opacity="0.90" stroke-width="10" stroke-linecap="round"/>
+
+  <!-- Cabo da lupa -->
+  <line x1="390" y1="370" x2="446" y2="426" stroke="url(#handleGrad)" stroke-width="30" stroke-linecap="round"/>
+  <line x1="393" y1="367" x2="443" y2="417" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- Aro da lupa em primeiro plano -->
+  <circle cx="316" cy="296" r="94" fill="none" stroke="#1E3A8A" stroke-opacity="0.32" stroke-width="28"/>
+  <circle cx="316" cy="296" r="94" fill="none" stroke="url(#rimGrad)" stroke-width="22"/>
+  <circle cx="316" cy="296" r="83" fill="none" stroke="#38BDF8" stroke-opacity="0.78" stroke-width="4"/>
+</svg>
