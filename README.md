@@ -27,6 +27,9 @@ O Find Text In Files procura um texto em todos os arquivos de uma pasta, incluin
 - Cada resultado mostra o número da linha e o trecho com o texto destacado. Clicar duas vezes no nome do arquivo abre o arquivo.
 - Data e hora da última modificação logo depois do caminho. Um interruptor na página **Configurações** mostra ou esconde essa informação.
 - Página **Configurações** com tema (claro, escuro ou do sistema), idioma (português do Brasil ou inglês) e cor de destaque. O painel de navegação lembra se ficou aberto ou fechado.
+
+![Página Configurações com tema, idioma, cor de destaque e data de modificação](docs/images/configuracoes.png)
+
 - **Exportar tudo** grava os caminhos com as linhas encontradas. **Exportar lista** grava só os caminhos.
 - Histórico das pastas, dos tipos de arquivo e dos textos buscados.
 - Tema claro, escuro ou o do sistema, com a cor de destaque que você escolher.
