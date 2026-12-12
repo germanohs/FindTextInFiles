@@ -1,85 +1,88 @@
 # Find Text In Files
 
-**Busca de texto dentro de muitos arquivos, escrita em Rust, com a aparência do Windows 11.**
+**English** | [Português](README.pt-BR.md)
 
-O Find Text In Files procura um texto em todos os arquivos de uma pasta, incluindo as subpastas, e usa todos os núcleos do processador para isso. A interface é feita com egui e segue o padrão WinUI 3 (Fluent). O programa roda no Linux (Wayland e X11) e no Windows.
+**Text search across many files, written in Rust, with the Windows 11 look and feel.**
 
-![Resultados da busca no tema claro](docs/images/resultados-claro.png)
+Find Text In Files searches for a text in every file of a folder, subfolders included, and uses all CPU cores to do it. The interface is built with egui and follows the WinUI 3 (Fluent) design. The program runs on Linux (Wayland and X11) and on Windows.
 
-![Resultados da busca no tema escuro](docs/images/resultados-escuro.png)
+![Search results in the light theme](docs/images/resultados-claro.png)
 
-## O que roda em paralelo
+![Search results in the dark theme](docs/images/resultados-escuro.png)
 
-| Tarefa | Como é feita |
+> The interface is available in Portuguese and English: it follows the system language and can be changed in Settings → Appearance → Language.
+
+## What runs in parallel
+
+| Task | How it is done |
 |---|---|
-| **Varredura de pastas** | Todos os núcleos percorrem as pastas e buscam nos arquivos ao mesmo tempo. |
-| **Leitura e busca** | Cada arquivo é lido inteiro, até 32 MB, ou em blocos de 1 MB. Na maioria dos casos a busca acontece nos bytes, antes de qualquer decodificação, e a maioria dos arquivos sai daí sem ser decodificada. |
-| **Arquivos binários** | Imagens, executáveis e outros binários são detectados e pulados. |
-| **Resultados** | Os primeiros resultados aparecem enquanto a busca continua. A barra de status mostra o progresso e a contagem de arquivos. |
-| **Memória** | Ao iniciar outra busca, a memória da anterior é devolvida ao sistema. |
+| **Folder walk** | All cores walk the folders and search the files at the same time. |
+| **Reading and search** | Each file is read whole, up to 32 MB, or in 1 MB blocks. In most cases the search runs on the raw bytes, before any decoding, and most files leave at that point without being decoded. |
+| **Binary files** | Images, executables and other binary files are detected and skipped. |
+| **Results** | The first results show up while the search goes on. The status bar shows the progress and the file count. |
+| **Memory** | When another search starts, the memory of the previous one is given back to the system. |
 
-## Recursos
+## Features
 
-- Busca por texto sem diferenciar maiúsculas de minúsculas, inclusive com acentos.
-- Filtro de tipos de arquivo com curingas, separados por vírgula: `*.*`, `*.m`, `*.i*`.
-- Lista de extensões ignoradas, editável. O botão **Padrão** restaura a lista original.
-- Codificações ISO-8859-1 (Windows-1252), UTF-8 e IBM850. Um arquivo que começa com BOM UTF-8 é lido como UTF-8.
-- Cada resultado mostra o número da linha e o trecho com o texto destacado. Clicar duas vezes no nome do arquivo abre o arquivo.
-- Data e hora da última modificação logo depois do caminho. Um interruptor na página **Configurações** mostra ou esconde essa informação.
-- Página **Configurações** com tema (claro, escuro ou do sistema), idioma (português do Brasil ou inglês) e cor de destaque. O painel de navegação lembra se ficou aberto ou fechado.
+- Case-insensitive text search, accented letters included.
+- File type filter with wildcards, separated by commas: `*.*`, `*.m`, `*.i*`.
+- Editable list of ignored extensions. The **Default** button restores the original list.
+- ISO-8859-1 (Windows-1252), UTF-8 and IBM850 encodings. A file that starts with a UTF-8 BOM is read as UTF-8.
+- Each result shows the line number and the excerpt with the text highlighted. Double-clicking the file name opens the file.
+- Date and time of the last modification right after the path. A switch on the **Settings** page shows or hides it.
+- **Settings** page with the theme (light, dark or the system's), the language (Brazilian Portuguese or English) and the accent color. The navigation pane remembers whether it was left open or closed.
 
-![Página Configurações com tema, idioma, cor de destaque e data de modificação](docs/images/configuracoes.png)
+![Settings page with theme, language, accent color and modified date](docs/images/configuracoes.png)
 
-- **Exportar tudo** grava os caminhos com as linhas encontradas. **Exportar lista** grava só os caminhos.
-- Histórico das pastas, dos tipos de arquivo e dos textos buscados.
-- Tema claro, escuro ou o do sistema, com a cor de destaque que você escolher.
-- No Linux, o programa cria ou atualiza o atalho no menu de aplicativos ao abrir.
+- **Export all** saves the paths with the lines found. **Export list** saves only the paths.
+- History of folders, file types and searched texts.
+- On Linux, the program creates or updates its shortcut in the applications menu when it starts.
 
-## Baixar
+## Download
 
-Os binários ficam na página de [releases](https://github.com/germanohs/FindTextInFiles/releases):
+The binaries are on the [releases](https://github.com/germanohs/FindTextInFiles/releases) page:
 
-| Sistema | Arquivo |
+| System | File |
 |---|---|
-| Linux (x86-64) | `FindTextInFiles-<versão>-linux-x86_64.tar.gz` |
-| Windows (x86-64) | `FindTextInFiles-<versão>-windows-x86_64.zip` |
+| Linux (x86-64) | `FindTextInFiles-<version>-linux-x86_64.tar.gz` |
+| Windows (x86-64) | `FindTextInFiles-<version>-windows-x86_64.zip` |
 
-Cada arquivo tem um `.sha256` ao lado para conferir a cópia:
+Each file has a `.sha256` next to it to check the download:
 
 ```bash
 sha256sum -c FindTextInFiles-0.0.2-linux-x86_64.tar.gz.sha256
 ```
 
-No Linux, extraia o arquivo e rode `./FindTextInFilesRust`. No Windows, extraia o zip numa pasta em que você pode gravar (o programa salva as configurações em um arquivo JSON ao lado do executável) e abra `FindTextInFilesRust.exe`.
+On Linux, extract the archive and run `./FindTextInFilesRust`. On Windows, extract the zip into a folder you can write to (the program saves its settings in a JSON file next to the executable) and open `FindTextInFilesRust.exe`.
 
-## Compilar
+## Build
 
-É preciso ter o Rust instalado. Na raiz do projeto:
+You need Rust installed. In the project root:
 
 ```bash
-cargo build --release                                              # versão padrão (wgpu)
-cargo build --release --no-default-features --features usar-glow   # versão com OpenGL
+cargo build --release                                              # default version (wgpu)
+cargo build --release --no-default-features --features usar-glow   # OpenGL version
 ```
 
-A cada build de release o número de build é incrementado em `build_info.txt`, e esse número aparece no título da janela. O `.cargo/config.toml` deste repositório compila com `target-cpu=native`, o que é ótimo para a sua máquina, mas o binário pode não rodar em processadores mais antigos. Para distribuir, use `RUSTFLAGS="-C target-cpu=x86-64-v2"` antes do comando de build.
+Each release build increments the build number in `build_info.txt`, and that number shows in the window title. This repository's `.cargo/config.toml` builds with `target-cpu=native`, which is great for your machine, but the binary may not run on older processors. To distribute it, put `RUSTFLAGS="-C target-cpu=x86-64-v2"` before the build command.
 
-## Desempenho
+## Performance
 
-Numa pasta com 124 mil arquivos (3,7 GB, a maioria de código-fonte e texto), buscando um termo de ocorrência rara, no Linux em um Intel Core i9-14900HX:
+In a folder with 124 thousand files (3.7 GB, mostly source code and text), searching for a rare term, on Linux on an Intel Core i9-14900HX:
 
-| Programa | Tempo |
+| Program | Time |
 |---|---:|
-| Find Text In Files | cerca de 0,13 s |
-| ripgrep | 0,09 a 0,15 s |
-| ugrep | 0,15 s |
-| grep (GNU) | 1,7 s |
+| Find Text In Files | about 0.09 s |
+| ripgrep | 0.09 to 0.15 s |
+| ugrep | 0.15 s |
+| grep (GNU) | 1.7 s |
 
-Os números dos outros programas são de 10/12/2026, na mesma pasta. O resultado do Find Text In Files foi conferido byte a byte contra a versão anterior do próprio programa, nos mesmos casos. Os tempos variam conforme a máquina e o disco.
+The other programs' numbers are from 12/10/2026, in the same folder. Find Text In Files' results were checked byte by byte against the program's previous version, in the same cases. Times vary with the machine and the disk.
 
-## Estado
+## Status
 
-A versão para Linux abre e mostra a janela, e as buscas foram conferidas com o mesmo código. A versão para Windows é compilada a partir desse código, mas ainda não foi testada num Windows real.
+The Linux version opens and shows the window, and the searches were checked with the same code. The Windows version is built from that code, but it has not been tested on a real Windows machine yet.
 
-## Licença
+## License
 
-MIT. Veja o arquivo [LICENSE](LICENSE).
+MIT. See the [LICENSE](LICENSE) file.
