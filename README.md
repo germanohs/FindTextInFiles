@@ -12,7 +12,7 @@ O Find Text In Files procura um texto em todos os arquivos de uma pasta, incluin
 
 | Tarefa | Como é feita |
 |---|---|
-| **Varredura de pastas** | Uma thread percorre as pastas e manda os caminhos para os núcleos em lotes de 64 arquivos. |
+| **Varredura de pastas** | Todos os núcleos percorrem as pastas e buscam nos arquivos ao mesmo tempo. |
 | **Leitura e busca** | Cada arquivo é lido inteiro, até 32 MB, ou em blocos de 1 MB. Na maioria dos casos a busca acontece nos bytes, antes de qualquer decodificação, e a maioria dos arquivos sai daí sem ser decodificada. |
 | **Arquivos binários** | Imagens, executáveis e outros binários são detectados e pulados. |
 | **Resultados** | Os primeiros resultados aparecem enquanto a busca continua. A barra de status mostra o progresso e a contagem de arquivos. |
@@ -25,9 +25,8 @@ O Find Text In Files procura um texto em todos os arquivos de uma pasta, incluin
 - Lista de extensões ignoradas, editável. O botão **Padrão** restaura a lista original.
 - Codificações ISO-8859-1 (Windows-1252), UTF-8 e IBM850. Um arquivo que começa com BOM UTF-8 é lido como UTF-8.
 - Cada resultado mostra o número da linha e o trecho com o texto destacado. Clicar duas vezes no nome do arquivo abre o arquivo.
-- Data e hora da última modificação logo depois do caminho. Um interruptor no menu **Aparência** mostra ou esconde essa informação.
-
-![Menu Aparência com o interruptor da data](docs/images/aparencia.png)
+- Data e hora da última modificação logo depois do caminho. Um interruptor na página **Configurações** mostra ou esconde essa informação.
+- Página **Configurações** com tema (claro, escuro ou do sistema), idioma (português do Brasil ou inglês) e cor de destaque. O painel de navegação lembra se ficou aberto ou fechado.
 - **Exportar tudo** grava os caminhos com as linhas encontradas. **Exportar lista** grava só os caminhos.
 - Histórico das pastas, dos tipos de arquivo e dos textos buscados.
 - Tema claro, escuro ou o do sistema, com a cor de destaque que você escolher.
@@ -45,7 +44,7 @@ Os binários ficam na página de [releases](https://github.com/germanohs/FindTex
 Cada arquivo tem um `.sha256` ao lado para conferir a cópia:
 
 ```bash
-sha256sum -c FindTextInFiles-0.0.1-linux-x86_64.tar.gz.sha256
+sha256sum -c FindTextInFiles-0.0.2-linux-x86_64.tar.gz.sha256
 ```
 
 No Linux, extraia o arquivo e rode `./FindTextInFilesRust`. No Windows, extraia o zip numa pasta em que você pode gravar (o programa salva as configurações em um arquivo JSON ao lado do executável) e abra `FindTextInFilesRust.exe`.

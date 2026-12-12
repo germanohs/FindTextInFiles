@@ -40,7 +40,7 @@ fn main() -> eframe::Result<()> {
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_app_id(APP_ID)
-        .with_inner_size(initial_size)
+        .with_inner_size(fluent::initial_size(initial_size)) // FLUENT_SIZE=LxA só para conferir a tela
         .with_min_inner_size([MIN_WIDTH, MIN_HEIGHT])
         .with_title(title);
 

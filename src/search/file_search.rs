@@ -389,11 +389,12 @@ pub(super) mod tests {
         };
         let terms = ["def", "for each", "ação", "não existe xyz", "find"];
         let mut files = 0usize;
-        for entry in walkdir::WalkDir::new(dir)
-            .into_iter()
+        for entry in ignore::WalkBuilder::new(dir)
+            .standard_filters(false)
+            .build()
             .filter_map(|e| e.ok())
         {
-            if !entry.file_type().is_file() {
+            if !entry.file_type().is_some_and(|t| t.is_file()) {
                 continue;
             }
             let Ok(buf) = std::fs::read(entry.path()) else {

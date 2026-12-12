@@ -1,16 +1,40 @@
 mod appearance;
 mod controls_panel;
+mod pages;
 mod results_panel;
+mod status;
 mod status_bar;
+#[cfg(test)]
+mod tests;
 
 use crate::export;
+use crate::fluent::{NavItem, NavState, content_layer, icon, nav_view, t};
 use crate::history::{self, AppHistory, update_list};
 use crate::models::{FileSearchResult, RowType, SearchMessage};
 use crate::search::{self, SearchRequest};
 use eframe::egui;
+use status::Status;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, mpsc};
+
+/// Largura do painel de navegação aberto (rótulos curtos).
+const NAV_W: f32 = 240.0;
+
+/// Páginas da navegação.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Page {
+    Busca,
+    Configuracoes,
+    Sobre,
+}
+
+/// Diálogo nativo aberto numa thread (ele espera o usuário; a tela não).
+#[derive(Clone, Copy, Debug)]
+pub(super) enum PendingDialog {
+    Folder,
+    Export { include_lines: bool },
+}
 
 pub struct FindTextApp {
     pub(super) history: AppHistory,
@@ -25,9 +49,16 @@ pub struct FindTextApp {
     pub(super) current_ignored: String,
     pub(super) focus_search_once: bool,
 
+    // Navegação
+    nav: NavState,
+    pub(super) page: Page,
+    pub(super) dialog: Option<(PendingDialog, mpsc::Receiver<Option<PathBuf>>)>,
+
     // Estado da Busca
     pub(super) is_searching: bool,
-    pub(super) status_text: String,
+    status: Status,
+    /// O estado atual também aparece como InfoBar (até o usuário fechar).
+    pub(super) notice_open: bool,
     pub(super) files_visited: usize,
     pub(super) files_total: usize,
     pub(super) files_total_final: bool,
@@ -38,8 +69,36 @@ pub struct FindTextApp {
     /// Compartilhado (Arc) para a exportação rodar em segundo plano sem copiar.
     pub(super) export_results: Arc<Vec<FileSearchResult>>,
     /// Exportação em andamento (thread separada; a tela continua respondendo).
-    exporting: Option<mpsc::Receiver<String>>,
+    exporting: Option<mpsc::Receiver<Status>>,
+    /// Ordenação dos resultados no fim da busca (thread separada) e o estado
+    /// final a mostrar quando ela terminar.
+    sorting: Option<(mpsc::Receiver<SortedRows>, Status)>,
     pub(super) display_rows: Vec<RowType>,
+}
+
+/// Ordem dos arquivos por caminho (posições no vetor atual) e as linhas da tela
+/// já nessa ordem.
+type SortedRows = (Vec<usize>, Vec<RowType>);
+
+/// Calcula a ordem por caminho sem mexer nos resultados (roda fora da tela).
+/// As linhas devolvidas apontam para as posições depois de `apply_order`.
+fn sorted_rows(results: &[FileSearchResult]) -> SortedRows {
+    let mut order: Vec<usize> = (0..results.len()).collect();
+    order.sort_by(|&a, &b| results[a].file_path.cmp(&results[b].file_path));
+    let lines: usize = results.iter().map(|r| r.lines.len() + 2).sum();
+    let mut rows = Vec::with_capacity(lines);
+    for (new_idx, &old_idx) in order.iter().enumerate() {
+        rows.push(RowType::FileHeader(new_idx));
+        rows.extend((0..results[old_idx].lines.len()).map(|l| RowType::MatchLine(new_idx, l)));
+        rows.push(RowType::Blank);
+    }
+    (order, rows)
+}
+
+/// Reordena `items` conforme `order` (só move, não copia nem compara).
+fn apply_order<T>(items: Vec<T>, order: &[usize]) -> Vec<T> {
+    let mut slots: Vec<Option<T>> = items.into_iter().map(Some).collect();
+    order.iter().filter_map(|&i| slots[i].take()).collect()
 }
 
 impl FindTextApp {
@@ -49,7 +108,6 @@ impl FindTextApp {
         history_path: PathBuf,
         history_fallback_path: Option<PathBuf>,
     ) -> Self {
-        // Configura o tema visual uma única vez na inicialização
         // Kit Fluent (WinUI 3): fontes, ícones, tema e cor de destaque, uma vez só.
         appearance::install(&cc.egui_ctx, &history);
 
@@ -74,11 +132,18 @@ impl FindTextApp {
             current_search: history.search_texts.first().cloned().unwrap_or_default(),
             current_encoding,
             focus_search_once: true,
+            nav: NavState {
+                collapsed: history.nav_collapsed,
+                ..Default::default()
+            },
+            page: Page::Busca,
+            dialog: None,
             history,
             history_path,
             history_fallback_path,
             is_searching: false,
-            status_text: "Pronto.".to_string(),
+            status: Status::Ready,
+            notice_open: false,
             files_visited: 0,
             files_total: 0,
             files_total_final: false,
@@ -86,6 +151,7 @@ impl FindTextApp {
             receiver: None,
             export_results: Arc::new(Vec::new()),
             exporting: None,
+            sorting: None,
             display_rows: Vec::new(),
         }
     }
@@ -95,6 +161,7 @@ impl FindTextApp {
         self.history.window_height = height;
         self.history.file_encoding = self.current_encoding.clone();
         self.history.ignored_extensions = self.current_ignored.trim().to_string();
+        self.history.nav_collapsed = self.nav.collapsed;
 
         update_list(&mut self.history.folder_paths, &self.current_folder);
         update_list(&mut self.history.file_types, &self.current_types);
@@ -107,6 +174,11 @@ impl FindTextApp {
         );
     }
 
+    fn set_status(&mut self, status: Status) {
+        self.notice_open = status.notice().is_some();
+        self.status = status;
+    }
+
     fn append_result_rows(&mut self, file_idx: usize) {
         let line_count = self.export_results[file_idx].lines.len();
         self.display_rows.push(RowType::FileHeader(file_idx));
@@ -117,15 +189,8 @@ impl FindTextApp {
         self.display_rows.push(RowType::Blank);
     }
 
-    fn rebuild_display_rows(&mut self) {
-        self.display_rows.clear();
-        for f_idx in 0..self.export_results.len() {
-            self.append_result_rows(f_idx);
-        }
-    }
-
     pub(super) fn start_search(&mut self, ctx: egui::Context) {
-        if self.is_searching || self.is_exporting() {
+        if self.is_searching || self.is_exporting() || self.dialog.is_some() {
             return;
         }
 
@@ -144,7 +209,7 @@ impl FindTextApp {
         }) {
             Ok(rx) => rx,
             Err(err) => {
-                self.status_text = err;
+                self.set_status(Status::SearchFailed(err));
                 return;
             }
         };
@@ -155,7 +220,7 @@ impl FindTextApp {
         update_list(&mut self.history.search_texts, &self.current_search);
 
         self.is_searching = true;
-        self.status_text = "Buscando arquivos...".to_string();
+        self.set_status(Status::Starting);
         self.files_visited = 0;
         self.files_total = 0;
         self.files_total_final = false;
@@ -172,53 +237,121 @@ impl FindTextApp {
         self.exporting.is_some()
     }
 
-    pub(super) fn export_to_file(&mut self, include_lines: bool, ctx: egui::Context) {
+    /// Abre o seletor de pasta ou o "Salvar como" numa thread e guarda o
+    /// canal da resposta (lido em `poll_dialog`).
+    pub(super) fn open_dialog(&mut self, kind: PendingDialog, ctx: egui::Context) {
+        if self.dialog.is_some() {
+            return;
+        }
+        // Textos lidos agora, no idioma em uso (`t` devolve `&'static str`)
+        let filter = t("Arquivo de texto", "Text file");
+        let file_name = match kind {
+            PendingDialog::Export {
+                include_lines: true,
+            } => t("Resultado_Completo.txt", "Full_Results.txt"),
+            _ => t("Lista_de_Arquivos.txt", "File_List.txt"),
+        };
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let picked = match kind {
+                PendingDialog::Folder => rfd::FileDialog::new().pick_folder(),
+                PendingDialog::Export { .. } => rfd::FileDialog::new()
+                    .add_filter(filter, &["txt"])
+                    .set_file_name(file_name)
+                    .save_file(),
+            };
+            let _ = tx.send(picked);
+            ctx.request_repaint();
+        });
+        self.dialog = Some((kind, rx));
+    }
+
+    fn poll_dialog(&mut self, ctx: &egui::Context) {
+        let Some((kind, rx)) = &self.dialog else {
+            return;
+        };
+        let picked = match rx.try_recv() {
+            Ok(picked) => picked,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => None,
+        };
+        let kind = *kind;
+        self.dialog = None;
+        // Cancelar o diálogo não muda nada
+        let Some(path) = picked else {
+            return;
+        };
+        match kind {
+            PendingDialog::Folder => self.current_folder = path.to_string_lossy().into_owned(),
+            PendingDialog::Export { include_lines } => {
+                self.export_to_file(path, include_lines, ctx.clone());
+            }
+        }
+    }
+
+    fn export_to_file(&mut self, path: PathBuf, include_lines: bool, ctx: egui::Context) {
         if self.export_results.is_empty() || self.is_exporting() {
             return;
         }
-
-        let default_name = if include_lines {
-            "Resultado_Completo.txt"
-        } else {
-            "Lista_de_Arquivos.txt"
-        };
-
-        if let Some(path) = rfd::FileDialog::new()
-            .add_filter("Arquivo de Texto", &["txt"])
-            .set_file_name(default_name)
-            .save_file()
-        {
-            // Grava em segundo plano: com milhões de linhas a tela não congela
-            let results = Arc::clone(&self.export_results);
-            let (tx, rx) = mpsc::channel();
-            self.status_text = format!("Exportando para {}...", path.display());
-            self.exporting = Some(rx);
-            std::thread::spawn(move || {
-                let started = std::time::Instant::now();
-                let msg = match export::write_results_to_path(&path, &results, include_lines) {
-                    Ok(()) => format!(
-                        "Exportado com sucesso em {:.2} s: {}",
-                        started.elapsed().as_secs_f32(),
-                        path.display()
-                    ),
-                    Err(err) => format!("Erro ao exportar arquivo: {err}"),
-                };
-                let _ = tx.send(msg);
-                ctx.request_repaint();
-            });
-        }
+        // Grava em segundo plano: com milhões de linhas a tela não congela
+        let results = Arc::clone(&self.export_results);
+        let (tx, rx) = mpsc::channel();
+        self.set_status(Status::Exporting(path.clone()));
+        self.exporting = Some(rx);
+        std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            let status = match export::write_results_to_path(&path, &results, include_lines) {
+                Ok(()) => Status::Exported {
+                    path,
+                    secs: started.elapsed().as_secs_f64(),
+                },
+                Err(err) => Status::ExportFailed(err.to_string()),
+            };
+            let _ = tx.send(status);
+            ctx.request_repaint();
+        });
     }
 
     fn poll_export(&mut self) {
-        if let Some(rx) = &self.exporting
-            && let Ok(msg) = rx.try_recv()
-        {
-            self.status_text = msg;
-            self.exporting = None;
+        let Some(rx) = &self.exporting else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(status) => {
+                self.set_status(status);
+                self.exporting = None;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+            // A thread morreu sem responder: libera os botões
+            Err(mpsc::TryRecvError::Disconnected) => self.exporting = None,
         }
     }
 
-    fn process_search_messages(&mut self) {
+    /// Recebe a ordenação do fim da busca: reordena os resultados, troca as
+    /// linhas da tela e só então encerra a busca.
+    fn poll_sort(&mut self) {
+        let Some((rx, _)) = &self.sorting else {
+            return;
+        };
+        let sorted = match rx.try_recv() {
+            Ok(sorted) => Some(sorted),
+            Err(mpsc::TryRecvError::Empty) => return,
+            // A thread morreu: fica a ordem de chegada (as linhas continuam válidas)
+            Err(mpsc::TryRecvError::Disconnected) => None,
+        };
+        let Some((_, status)) = self.sorting.take() else {
+            return;
+        };
+        if let Some((order, rows)) = sorted {
+            let results = Arc::make_mut(&mut self.export_results);
+            *results = apply_order(std::mem::take(results), &order);
+            self.display_rows = rows;
+        }
+        self.is_searching = false;
+        self.set_status(status);
+    }
+
+    fn process_search_messages(&mut self, ctx: &egui::Context) {
         let mut finished = false;
         let mut pending_messages = Vec::new();
         if let Some(receiver) = &self.receiver {
@@ -240,15 +373,11 @@ impl FindTextApp {
                     self.files_visited = visited;
                     self.files_total = total;
                     self.files_total_final = total_final;
-                    if skipped_binary > 0 {
-                        self.status_text = format!(
-                            "Buscando... Lidos: {processed} texto | Ignorados: {skipped_binary} | Com ocorrências: {found}"
-                        );
-                    } else {
-                        self.status_text = format!(
-                            "Buscando... Lidos: {processed} texto | Com ocorrências: {found}"
-                        );
-                    }
+                    self.set_status(Status::Searching {
+                        processed,
+                        found,
+                        skipped: skipped_binary,
+                    });
                 }
                 SearchMessage::Result(res) => {
                     let f_idx = self.export_results.len();
@@ -256,7 +385,7 @@ impl FindTextApp {
                     self.append_result_rows(f_idx);
                 }
                 SearchMessage::Finished {
-                    total_time,
+                    elapsed,
                     visited,
                     total,
                     processed,
@@ -264,32 +393,31 @@ impl FindTextApp {
                     skipped_binary,
                     cancelled,
                 } => {
-                    self.is_searching = false;
                     finished = true;
                     self.files_visited = visited;
                     self.files_total = total;
                     self.files_total_final = true;
 
-                    // Ordena os resultados por caminho de arquivo ao concluir
-                    Arc::make_mut(&mut self.export_results)
-                        .sort_by(|a, b| a.file_path.cmp(&b.file_path));
-                    self.rebuild_display_rows();
-
-                    let bin_info = if skipped_binary > 0 {
-                        format!(" ({skipped_binary} binários/outros ignorados)")
-                    } else {
-                        String::new()
+                    // Ordena por caminho numa thread: com muitos arquivos a tela
+                    // não congela. A busca só termina (botões, estado) em `poll_sort`.
+                    let status = Status::Finished {
+                        processed,
+                        found,
+                        skipped: skipped_binary,
+                        elapsed,
+                        cancelled,
                     };
-
-                    if cancelled {
-                        self.status_text = format!(
-                            "Busca interrompida. Lidos: {processed} texto{bin_info} | Encontrados: {found}."
-                        );
-                    } else {
-                        self.status_text = format!(
-                            "Pronto! {found} arquivos encontrados em {processed} lidos{bin_info}. Tempo total: {total_time}"
-                        );
-                    }
+                    let results = Arc::clone(&self.export_results);
+                    let (tx, rx) = mpsc::channel();
+                    let ctx = ctx.clone();
+                    std::thread::spawn(move || {
+                        let sorted = sorted_rows(&results);
+                        // Solta a cópia antes de responder: a tela reordena sem copiar
+                        drop(results);
+                        let _ = tx.send(sorted);
+                        ctx.request_repaint();
+                    });
+                    self.sorting = Some((rx, status));
                 }
             }
         }
@@ -300,250 +428,61 @@ impl FindTextApp {
     }
 }
 
-impl eframe::App for FindTextApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        crate::fluent::begin(ui); // sincroniza o tema e pinta o fundo da janela
-        self.process_search_messages();
-        self.poll_export();
-
-        let _ = self.render_top_panel(ui);
+impl FindTextApp {
+    /// Navegação, barra de status e a página atual, na ordem do WinUI:
+    /// painéis da camada base primeiro, camada de conteúdo por último.
+    /// Devolve os retângulos do formulário quando a página é "Buscar".
+    fn draw(&mut self, ui: &mut egui::Ui) -> Option<controls_panel::TopPanelRects> {
+        let items = [NavItem {
+            page: Page::Busca,
+            icon: icon::MAGNIFYING_GLASS,
+            label: t("Buscar", "Search"),
+        }];
+        let footer = [
+            NavItem {
+                page: Page::Configuracoes,
+                icon: icon::GEAR,
+                label: t("Configurações", "Settings"),
+            },
+            NavItem {
+                page: Page::Sobre,
+                icon: icon::INFO,
+                label: t("Sobre", "About"),
+            },
+        ];
+        nav_view(ui, &mut self.nav, NAV_W, &mut self.page, &items, &footer);
         self.render_status_bar(ui);
-        self.render_results_panel(ui);
+        content_layer(ui, |ui| match self.page {
+            Page::Busca => Some(self.render_search_page(ui)),
+            Page::Configuracoes => {
+                self.render_settings_page(ui);
+                None
+            }
+            Page::Sobre => {
+                self.render_about_page(ui);
+                None
+            }
+        })
+    }
+}
 
-        let ctx = ui.ctx();
+impl eframe::App for FindTextApp {
+    /// Grava a configuração ao fechar. Fica em `logic` porque, com a janela
+    /// minimizada ou oculta, o eframe não chama `ui` e nada seria gravado.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if ctx.input(|i| i.viewport().close_requested()) {
             let rect = ctx.content_rect();
             self.save_history(rect.width(), rect.height());
         }
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::models::{DEFAULT_HEIGHT, DEFAULT_WIDTH, MIN_HEIGHT, MIN_WIDTH};
-    use controls_panel::FIELD_HEIGHT;
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        crate::fluent::begin(ui); // sincroniza o tema e pinta o fundo da janela
+        self.process_search_messages(&ui.ctx().clone());
+        self.poll_sort();
+        self.poll_export();
+        self.poll_dialog(&ui.ctx().clone());
 
-    /// Contexto de teste com o kit instalado (fontes e ícones), como no app.
-    fn test_ctx() -> egui::Context {
-        let ctx = egui::Context::default();
-        appearance::install(&ctx, &AppHistory::default());
-        ctx
-    }
-
-    #[test]
-    fn top_panel_buttons_are_fully_visible_without_clipping() {
-        for (w, h) in [(MIN_WIDTH, MIN_HEIGHT), (DEFAULT_WIDTH, DEFAULT_HEIGHT)] {
-            let ctx = test_ctx();
-            let mut app = FindTextApp::from_history(
-                AppHistory::default(),
-                PathBuf::from("history.json"),
-                None,
-            );
-
-            let mut rects = None;
-            for _ in 0..2 {
-                let raw_input = egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(w, h),
-                    )),
-                    ..Default::default()
-                };
-                let mut output = ctx.run_ui(raw_input, |ui| {
-                    rects = Some(app.render_top_panel(ui));
-                });
-                output.textures_delta.clear();
-            }
-
-            let rects = rects.expect("top panel rects");
-            let panel = rects.panel;
-
-            for (name, rect) in [
-                ("folder_text", rects.folder_text),
-                ("folder_combo", rects.folder_combo),
-                ("browse_button", rects.browse_button),
-                ("types_text", rects.types_text),
-                ("types_combo", rects.types_combo),
-                ("search_text", rects.search_text),
-                ("search_combo", rects.search_combo),
-                ("ignored_text", rects.ignored_text),
-                ("ignored_reset", rects.ignored_reset),
-            ] {
-                assert!(
-                    rect.right() <= panel.right() + 0.5,
-                    "{name} cortado à direita em {w}x{h}: {rect:?} vs panel {panel:?}"
-                );
-                assert!(
-                    rect.left() >= panel.left() - 0.5,
-                    "{name} fora à esquerda em {w}x{h}: {rect:?} vs panel {panel:?}"
-                );
-                assert!(
-                    rect.top() >= panel.top() - 0.5 && rect.bottom() <= panel.bottom() + 0.5,
-                    "{name} cortado verticalmente em {w}x{h}: {rect:?} vs panel {panel:?}"
-                );
-            }
-
-            for (name, rect) in [
-                ("folder_combo", rects.folder_combo),
-                ("types_combo", rects.types_combo),
-                ("search_combo", rects.search_combo),
-            ] {
-                assert!(
-                    (rect.height() - FIELD_HEIGHT).abs() <= 1.0,
-                    "{name} com altura diferente de {FIELD_HEIGHT} em {w}x{h}: {}",
-                    rect.height()
-                );
-            }
-
-            assert!(
-                rects.folder_text.right() <= rects.folder_combo.left() + 0.5,
-                "folder_text sobrepõe folder_combo em {w}x{h}: {:?} vs {:?}",
-                rects.folder_text,
-                rects.folder_combo
-            );
-            assert!(
-                rects.folder_combo.right() <= rects.browse_button.left() + 0.5,
-                "folder_combo sobrepõe browse_button em {w}x{h}: {:?} vs {:?}",
-                rects.folder_combo,
-                rects.browse_button
-            );
-            assert!(
-                rects.types_text.right() <= rects.types_combo.left() + 0.5,
-                "types_text sobrepõe types_combo em {w}x{h}: {:?} vs {:?}",
-                rects.types_text,
-                rects.types_combo
-            );
-            assert!(
-                rects.ignored_text.right() <= rects.ignored_reset.left() + 0.5
-                    && rects.ignored_text.width() > 500.0,
-                "ignored_text sobrepõe o botão ou ficou estreito em {w}x{h}: {:?} vs {:?}",
-                rects.ignored_text,
-                rects.ignored_reset
-            );
-            assert!(
-                rects.search_text.right() <= rects.search_combo.left() + 0.5,
-                "search_text sobrepõe search_combo em {w}x{h}: {:?} vs {:?}",
-                rects.search_text,
-                rects.search_combo
-            );
-
-            // Grade: todos os campos de texto começam e terminam no mesmo ponto
-            for (name, rect) in [
-                ("types_text", rects.types_text),
-                ("ignored_text", rects.ignored_text),
-                ("search_text", rects.search_text),
-            ] {
-                assert!(
-                    (rect.left() - rects.folder_text.left()).abs() <= 0.5
-                        && (rect.right() - rects.folder_text.right()).abs() <= 0.5,
-                    "{name} desalinhado do campo Pasta em {w}x{h}: {rect:?} vs {:?}",
-                    rects.folder_text
-                );
-            }
-            // ... e a coluna de acessórios termina na mesma borda direita
-            for (name, rect) in [
-                ("types_combo", rects.types_combo),
-                ("ignored_reset", rects.ignored_reset),
-                ("search_combo", rects.search_combo),
-            ] {
-                assert!(
-                    (rect.right() - rects.browse_button.right()).abs() <= 0.5,
-                    "{name} com borda direita diferente em {w}x{h}: {rect:?} vs {:?}",
-                    rects.browse_button
-                );
-            }
-
-            assert!(
-                rects.folder_text.width() > 500.0
-                    && rects.types_text.width() > 500.0
-                    && rects.search_text.width() > 500.0,
-                "TextEdit não expandiu adequadamente em {w}x{h}: folder={}, types={}, search={}",
-                rects.folder_text.width(),
-                rects.types_text.width(),
-                rects.search_text.width()
-            );
-        }
-    }
-
-    #[test]
-    fn editable_combobox_popup_opens_with_full_field_width() {
-        let ctx = test_ctx();
-        let history = AppHistory {
-            folder_paths: vec![
-                "/home/germano/projetos/rust".to_string(),
-                "/tmp/teste".to_string(),
-            ],
-            ..Default::default()
-        };
-        let mut app = FindTextApp::from_history(history, PathBuf::from("history.json"), None);
-        let screen =
-            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(DEFAULT_WIDTH, DEFAULT_HEIGHT));
-
-        let mut rects = None;
-        for _ in 0..2 {
-            let mut out = ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(screen),
-                    ..Default::default()
-                },
-                |ui| {
-                    rects = Some(app.render_top_panel(ui));
-                },
-            );
-            out.textures_delta.clear();
-        }
-
-        let click_pos = rects.as_ref().expect("rects").folder_combo.center();
-
-        for pressed in [true, false] {
-            let mut out = ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(screen),
-                    events: vec![
-                        egui::Event::PointerMoved(click_pos),
-                        egui::Event::PointerButton {
-                            pos: click_pos,
-                            button: egui::PointerButton::Primary,
-                            pressed,
-                            modifiers: egui::Modifiers::NONE,
-                        },
-                    ],
-                    ..Default::default()
-                },
-                |ui| {
-                    rects = Some(app.render_top_panel(ui));
-                },
-            );
-            out.textures_delta.clear();
-        }
-
-        let mut out = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(screen),
-                ..Default::default()
-            },
-            |ui| {
-                rects = Some(app.render_top_panel(ui));
-            },
-        );
-        out.textures_delta.clear();
-
-        let rects = rects.expect("rects após clique");
-        let popup_rect = rects
-            .folder_popup
-            .expect("Popup do EditableComboBox deveria estar aberto após clicar na seta");
-
-        assert!(
-            popup_rect.top() >= rects.folder_text.bottom() - 1.0,
-            "Popup deveria abrir abaixo do campo: popup={popup_rect:?}, field={:?}",
-            rects.folder_text
-        );
-        assert!(
-            popup_rect.width() >= rects.folder_text.width(),
-            "Popup deveria abrir com largura total do campo: popup_w={}, field_w={}",
-            popup_rect.width(),
-            rects.folder_text.width()
-        );
+        let _ = self.draw(ui);
     }
 }

@@ -1,6 +1,6 @@
 pub const DEFAULT_WIDTH: f32 = 1366.0;
 pub const DEFAULT_HEIGHT: f32 = 768.0;
-pub const MIN_WIDTH: f32 = 800.0;
+pub const MIN_WIDTH: f32 = 480.0; // a navegação vira o modo Minimal (skill: conferir em 500 px)
 pub const MIN_HEIGHT: f32 = 600.0;
 
 #[derive(Clone, Debug)]
@@ -40,7 +40,7 @@ pub enum SearchMessage {
     },
     Result(FileSearchResult),
     Finished {
-        total_time: String,
+        elapsed: std::time::Duration,
         visited: usize,
         total: usize,
         processed: usize,

@@ -6,6 +6,10 @@ use eframe::egui::{self, Color32, FontId, RichText, ScrollArea, text::LayoutJob}
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_DISPLAY_BYTES: usize = 2048; // Limite visual na UI para linhas gigantes/minificadas
+/// Espaço entre as linhas de resultado: linhas coladas cabem o máximo na tela.
+/// Exceção deliberada à escala de espaçamento (4, 8, 12…): 1px só para o realce
+/// amarelo de uma linha não encostar no da linha de baixo.
+const ROW_GAP: f32 = 1.0;
 
 /// Cores de uma linha de resultado, lidas do tema uma vez por quadro.
 #[derive(Clone, Copy)]
@@ -49,7 +53,7 @@ fn build_line_layout_job(line: &LineResult, font_id: FontId, c: LineColors) -> L
     };
 
     job.append(
-        &format!("    Linha {}: ", line.line_number),
+        &format!("    {} {}: ", t("Linha", "Line"), line.line_number),
         0.0,
         format_line_no,
     );
@@ -111,7 +115,13 @@ fn build_line_layout_job(line: &LineResult, font_id: FontId, c: LineColors) -> L
     job
 }
 
-/// Data e hora locais no mesmo padrão da data do build (dd/mm/aaaa hh:mm).
+/// Formato de data e hora do idioma em uso: dd/mm/aaaa hh:mm em português (o
+/// padrão da data do build), aaaa-mm-dd hh:mm em inglês.
+pub(super) fn date_format() -> &'static str {
+    t("%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M")
+}
+
+/// Data e hora locais no formato de `date_format`.
 /// `None` quando a data do arquivo não cabe no calendário (data corrompida).
 fn format_modified(time: SystemTime) -> Option<String> {
     let secs = match time.duration_since(UNIX_EPOCH) {
@@ -124,7 +134,7 @@ fn format_modified(time: SystemTime) -> Option<String> {
     };
     // `from_timestamp` devolve `None` em vez de entrar em pânico fora da faixa
     let local = DateTime::from_timestamp(secs, 0)?.with_timezone(&Local);
-    Some(local.format("%d/%m/%Y %H:%M").to_string())
+    Some(local.format(date_format()).to_string())
 }
 
 /// Cabeçalho de um arquivo: o caminho e, logo depois, a data e a hora da
@@ -155,86 +165,77 @@ fn build_header_layout_job(
 }
 
 impl FindTextApp {
-    /// Lista de resultados: é a camada de conteúdo da janela (WinUI), com
-    /// rolagem própria e virtualizada (só as linhas visíveis são montadas).
-    pub(super) fn render_results_panel(&self, ui: &mut egui::Ui) {
+    /// Lista de resultados, com rolagem própria e virtualizada (só as linhas
+    /// visíveis são montadas). Ocupa o resto da página "Buscar".
+    pub(super) fn render_results(&self, ui: &mut egui::Ui) {
+        if self.display_rows.is_empty() {
+            // Estado vazio: uma frase no lugar de uma área em branco
+            let message = if self.is_searching {
+                t("Buscando…", "Searching…")
+            } else {
+                t(
+                    "Nenhum resultado para mostrar. Informe a pasta e o texto e use Buscar.",
+                    "No results to show. Enter the folder and the text and use Search.",
+                )
+            };
+            ui.label(caption(message));
+            return;
+        }
+
         let colors = LineColors::current();
         let path_color = accent().text;
-        content_layer(ui, |ui| {
-            egui::Frame::NONE
-                .inner_margin(egui::Margin::symmetric(SP_M as i8, SP_XS as i8))
-                .show(ui, |ui| {
-                    ui.set_min_size(ui.available_size());
-                    if self.display_rows.is_empty() {
-                        // Estado vazio: uma frase no lugar de uma área em branco
-                        let message = if self.is_searching {
-                            "Buscando…"
-                        } else {
-                            "Nenhum resultado para mostrar. Informe a pasta e o texto e use Buscar."
-                        };
-                        ui.add_space(SP_S);
-                        ui.label(caption(message));
-                        return;
-                    }
+        // O texto dos resultados pode ser selecionado e copiado
+        ui.style_mut().interaction.selectable_labels = true;
 
-                    // O texto dos resultados pode ser selecionado e copiado
-                    ui.style_mut().interaction.selectable_labels = true;
+        // Fonte monoespaçada do tema (13 px): cabe mais linhas na tela
+        let mono_font = egui::TextStyle::Monospace.resolve(ui.style());
+        // Altura real de cada linha (a mesma da fonte usada nos rótulos).
+        // Se for diferente da altura desenhada, o ScrollArea calcula o
+        // tamanho total errado e sobra espaço vazio no fim da lista.
+        let row_height = ui.ctx().fonts_mut(|f| f.row_height(&mono_font));
+        ui.spacing_mut().item_spacing.y = ROW_GAP;
 
-                    // Fonte monoespaçada do tema (13 px): cabe mais linhas na tela
-                    let mono_font = egui::TextStyle::Monospace.resolve(ui.style());
-                    // Altura real de cada linha (a mesma da fonte usada nos rótulos).
-                    // Se for diferente da altura desenhada, o ScrollArea calcula o
-                    // tamanho total errado e sobra espaço vazio no fim da lista.
-                    let row_height = ui.ctx().fonts_mut(|f| f.row_height(&mono_font));
-                    // Linhas coladas (1 px entre elas) para caber o máximo na tela
-                    ui.spacing_mut().item_spacing.y = 1.0;
+        ScrollArea::both().auto_shrink([false, false]).show_rows(
+            ui,
+            row_height,
+            self.display_rows.len(),
+            |ui, row_range| {
+                for row_idx in row_range {
+                    match &self.display_rows[row_idx] {
+                        RowType::FileHeader(f_idx) => {
+                            let file = &self.export_results[*f_idx];
+                            let job = build_header_layout_job(
+                                &file.file_path,
+                                // Interruptor na página Configurações
+                                file.modified.filter(|_| self.history.show_modified),
+                                mono_font.clone(),
+                                path_color,
+                                colors.line_number,
+                            );
 
-                    ScrollArea::both().auto_shrink([false, false]).show_rows(
-                        ui,
-                        row_height,
-                        self.display_rows.len(),
-                        |ui, row_range| {
-                            for row_idx in row_range {
-                                match &self.display_rows[row_idx] {
-                                    RowType::FileHeader(f_idx) => {
-                                        let file = &self.export_results[*f_idx];
-                                        let job = build_header_layout_job(
-                                            &file.file_path,
-                                            // Interruptor no flyout de aparência
-                                            file.modified.filter(|_| self.history.show_modified),
-                                            mono_font.clone(),
-                                            path_color,
-                                            colors.line_number,
-                                        );
+                            // CLICK sem foco: o cabeçalho não vira parada de Tab
+                            let label = egui::Label::new(job).extend().sense(egui::Sense::CLICK);
+                            let response = ui.add(label);
 
-                                        let label = egui::Label::new(job)
-                                            .extend()
-                                            .sense(egui::Sense::click());
-
-                                        let response = ui.add(label);
-
-                                        if response.double_clicked() {
-                                            let _ = open::that(&file.file_path);
-                                        }
-
-                                        response.on_hover_cursor(egui::CursorIcon::PointingHand);
-                                    }
-                                    RowType::MatchLine(f_idx, l_idx) => {
-                                        let line = &self.export_results[*f_idx].lines[*l_idx];
-                                        let job = build_line_layout_job(line, mono_font.clone(), colors);
-                                        ui.add(egui::Label::new(job).extend());
-                                    }
-                                    RowType::Blank => {
-                                        ui.add(egui::Label::new(
-                                            RichText::new(" ").font(mono_font.clone()),
-                                        ));
-                                    }
-                                }
+                            if response.double_clicked() {
+                                // Numa thread: o lançador pode demorar e a tela não trava
+                                drop(open::that_in_background(&file.file_path));
                             }
-                        },
-                    );
-                });
-            });
+
+                            response.on_hover_cursor(egui::CursorIcon::PointingHand);
+                        }
+                        RowType::MatchLine(f_idx, l_idx) => {
+                            let line = &self.export_results[*f_idx].lines[*l_idx];
+                            let job = build_line_layout_job(line, mono_font.clone(), colors);
+                            ui.add(egui::Label::new(job).extend());
+                        }
+                        RowType::Blank => {
+                            ui.add(egui::Label::new(RichText::new(" ").font(mono_font.clone())));
+                        }
+                    }
+                }
+            },
+        );
     }
 }
 
@@ -245,6 +246,7 @@ mod tests {
 
     #[test]
     fn unicode_case_insensitive_search_and_highlight_never_panics() {
+        set_language(Language::PtBr);
         // Caso clássico que quebrava com to_lowercase().find(): 'İ' (2 bytes) -> "i\u{307}" (3 bytes)
         let text = "İstanbul İZMİR Ação 🚀 AÇÃO teste";
         let re = build_search_regex("ação").unwrap();
@@ -288,6 +290,7 @@ mod tests {
     #[test]
     fn file_header_shows_local_modified_date_after_path() {
         use chrono::TimeZone;
+        set_language(Language::PtBr);
         // Montada no horário local: o teste vale em qualquer fuso
         let when: SystemTime = Local
             .with_ymd_and_hms(2026, 12, 10, 19, 57, 30)

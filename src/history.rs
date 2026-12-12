@@ -17,13 +17,28 @@ pub struct AppHistory {
     /// Tema da interface: "claro", "escuro" ou "sistema".
     #[serde(default = "default_theme")]
     pub theme: String,
-    /// Cor de destaque (ver `ui::theme::ACCENTS`), ex.: "azul".
+    /// Cor de destaque (ver `fluent::extra::ACCENT_CHOICES`), ex.: "azul".
     #[serde(default = "default_accent")]
     pub accent: String,
     /// Mostrar a data e a hora da última modificação depois do caminho de
     /// cada arquivo nos resultados.
     #[serde(default = "default_show_modified")]
     pub show_modified: bool,
+    /// Idioma da interface: "system", "pt-BR" ou "en" (`fluent::Language::code`).
+    #[serde(default = "default_language")]
+    pub language: String,
+    /// Painel de navegação recolhido (só os ícones) em janela larga. Começa
+    /// recolhido; a escolha do usuário é gravada ao fechar a janela.
+    #[serde(default = "default_nav_collapsed")]
+    pub nav_collapsed: bool,
+}
+
+fn default_nav_collapsed() -> bool {
+    true
+}
+
+fn default_language() -> String {
+    "system".to_string()
 }
 
 fn default_show_modified() -> bool {
@@ -51,6 +66,8 @@ impl Default for AppHistory {
             theme: default_theme(),
             accent: default_accent(),
             show_modified: default_show_modified(),
+            language: default_language(),
+            nav_collapsed: default_nav_collapsed(),
         }
     }
 }
@@ -200,6 +217,8 @@ mod tests {
         );
         // Configuração antiga, sem a opção: a data aparece
         assert!(h.show_modified);
+        // ... e o painel de navegação começa recolhido
+        assert!(h.nav_collapsed);
 
         std::fs::write(
             &path,

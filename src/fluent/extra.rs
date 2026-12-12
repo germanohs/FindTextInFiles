@@ -13,53 +13,68 @@ use eframe::egui::{
 };
 
 #[allow(unused_imports)]
-use super::{theme::*, tokens::*, widgets::*};
+use super::{i18n::*, theme::*, tokens::*, widgets::*};
 
 // ── Cores de destaque oferecidas ao usuário ──
-/// Uma opção de cor de destaque: chave salva nas configurações, nome exibido e a cor base
-/// (os tons para cada tema são derivados pelo kit em `set_theme`).
+/// Uma opção de cor de destaque: chave salva nas configurações, nome exibido (português e
+/// inglês) e a cor base (os tons para cada tema são derivados pelo kit em `set_theme`).
 #[derive(Debug, Clone, Copy)]
 pub struct AccentChoice {
     pub key: &'static str,
-    pub name: &'static str,
+    pub name_pt: &'static str,
+    pub name_en: &'static str,
     pub base: Color32,
+}
+
+impl AccentChoice {
+    /// Nome da cor no idioma em uso.
+    pub fn label(&self) -> &'static str {
+        t(self.name_pt, self.name_en)
+    }
 }
 
 /// Cores da paleta de personalização do Windows 11 (Configurações > Cores).
 pub const ACCENT_CHOICES: [AccentChoice; 7] = [
     AccentChoice {
         key: "azul",
-        name: "Azul",
+        name_pt: "Azul",
+        name_en: "Blue",
         base: ACCENT_BLUE,
     },
     AccentChoice {
         key: "verde",
-        name: "Verde",
+        name_pt: "Verde",
+        name_en: "Green",
         base: Color32::from_rgb(0x10, 0x7C, 0x10),
     },
     AccentChoice {
         key: "turquesa",
-        name: "Turquesa",
+        name_pt: "Turquesa",
+        name_en: "Teal",
         base: Color32::from_rgb(0x03, 0x83, 0x87),
     },
     AccentChoice {
         key: "roxo",
-        name: "Roxo",
+        name_pt: "Roxo",
+        name_en: "Purple",
         base: Color32::from_rgb(0x74, 0x4D, 0xA9),
     },
     AccentChoice {
         key: "rosa",
-        name: "Rosa",
+        name_pt: "Rosa",
+        name_en: "Pink",
         base: Color32::from_rgb(0xC3, 0x00, 0x52),
     },
     AccentChoice {
         key: "laranja",
-        name: "Laranja",
+        name_pt: "Laranja",
+        name_en: "Orange",
         base: Color32::from_rgb(0xCA, 0x50, 0x10),
     },
     AccentChoice {
         key: "grafite",
-        name: "Grafite",
+        name_pt: "Grafite",
+        name_en: "Graphite",
         base: Color32::from_rgb(0x51, 0x5C, 0x6B),
     },
 ];
@@ -72,6 +87,19 @@ pub fn accent_choice_index(key: &str) -> usize {
         .unwrap_or(0)
 }
 
+/// Lado de cada amostra de cor (a mesma caixa de 24px dos ícones de cabeçalho do WinUI).
+const SWATCH: f32 = 24.0;
+/// Folga entre a borda da amostra e a cor, onde fica o anel de seleção.
+const SWATCH_INSET: f32 = 3.0;
+/// Raio do anel de seleção: o da cor somado à folga, arredondado.
+const SWATCH_RING_RADIUS: u8 = RADIUS_CONTROL + 2;
+/// Espessura do anel da amostra escolhida e do anel de hover.
+const SWATCH_RING_SELECTED: f32 = 1.5;
+const SWATCH_RING_HOVER: f32 = 1.0;
+/// Largura total de `accent_picker` (todas as amostras e o espaço entre elas).
+pub const ACCENT_PICKER_W: f32 =
+    ACCENT_CHOICES.len() as f32 * SWATCH + (ACCENT_CHOICES.len() - 1) as f32 * SP_XS;
+
 /// Linha de amostras de cor clicáveis. Devolve `true` quando a escolha mudou.
 pub fn accent_picker(ui: &mut Ui, selected: &mut usize) -> bool {
     let p = pal();
@@ -79,36 +107,39 @@ pub fn accent_picker(ui: &mut Ui, selected: &mut usize) -> bool {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = SP_XS;
         for (i, choice) in ACCENT_CHOICES.iter().enumerate() {
-            let (rect, resp) = ui.allocate_exact_size(vec2(SP_XL, SP_XL), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(vec2(SWATCH, SWATCH), Sense::click());
             resp.widget_info(|| {
                 WidgetInfo::selected(
                     Role::RadioButton,
                     ui.is_enabled(),
                     *selected == i,
-                    choice.name,
+                    choice.label(),
                 )
             });
             if ui.is_rect_visible(rect) {
-                let painter = ui.painter();
-                painter.rect_filled(rect.shrink(3.0), cr(RADIUS_CONTROL), choice.base);
+                let (painter, enabled) = control_painter(ui);
+                let fill = if enabled { choice.base } else { p.accent_disabled };
+                painter.rect_filled(rect.shrink(SWATCH_INSET), cr(RADIUS_CONTROL), fill);
+                let ring = rect.shrink(SWATCH_RING_HOVER / 2.0);
                 if *selected == i {
+                    let color = if enabled { p.text } else { p.text_disabled };
                     painter.rect_stroke(
-                        rect.shrink(0.5),
-                        cr(RADIUS_CONTROL + 2),
-                        Stroke::new(1.5, p.text),
+                        ring,
+                        cr(SWATCH_RING_RADIUS),
+                        Stroke::new(SWATCH_RING_SELECTED, color),
                         StrokeKind::Inside,
                     );
                 } else if resp.hovered() {
                     painter.rect_stroke(
-                        rect.shrink(0.5),
-                        cr(RADIUS_CONTROL + 2),
-                        Stroke::new(1.0, p.control_strong),
+                        ring,
+                        cr(SWATCH_RING_RADIUS),
+                        Stroke::new(SWATCH_RING_HOVER, p.control_strong),
                         StrokeKind::Inside,
                     );
                 }
             }
             focus_ring(ui, &resp, RADIUS_CONTROL);
-            if tooltip(resp, choice.name).clicked() && *selected != i {
+            if tooltip(resp, choice.label()).clicked() && *selected != i {
                 *selected = i;
                 changed = true;
             }
@@ -133,7 +164,7 @@ pub fn match_highlight() -> (Color32, Color32) {
 pub fn status_dot(ui: &mut Ui, color: Color32) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(SP_S, ICON), Sense::hover());
     if ui.is_rect_visible(rect) {
-        ui.painter().circle_filled(rect.center(), 4.0, color);
+        ui.painter().circle_filled(rect.center(), SP_XS, color);
     }
     resp
 }
@@ -163,10 +194,12 @@ pub fn editable_combo(
     let popup_id = ui.make_persistent_id(id_salt);
     let is_open = egui::Popup::is_id_open(ui.ctx(), popup_id);
 
+    let history_label = t("Histórico", "History");
     let toggle = tooltip(
         button_sized(ui, BtnKind::Standard, None, "", toggle_width),
-        "Histórico",
+        history_label,
     );
+    toggle.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), history_label));
     if ui.is_rect_visible(toggle.rect) {
         let (painter, enabled) = control_painter(ui);
         let color = if enabled {
@@ -196,13 +229,17 @@ pub fn editable_combo(
         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
         .show(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
+            // Aqui não é `fill_width`: a largura do popup é fixada acima (`.width`), então
+            // no passe de medição a largura disponível já é a do campo, não a da janela.
             ui.set_min_width(ui.available_width());
             if items.is_empty() {
-                ui.label(
-                    egui::RichText::new("Sem histórico ainda")
-                        .size(BODY)
-                        .color(p.text_secondary),
-                );
+                // Mesmo recuo do texto dos itens da lista
+                egui::Frame::NONE
+                    .inner_margin(egui::Margin::symmetric(SP_M as i8, SP_S as i8))
+                    .show(ui, |ui| {
+                        let empty = t("Sem histórico ainda", "No history yet");
+                        ui.label(body(empty).color(p.text_secondary));
+                    });
                 return;
             }
             egui::ScrollArea::vertical()
